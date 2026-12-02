@@ -1,0 +1,41 @@
+#ifndef SERVER_HPP
+#define SERVER_HPP
+
+# include <iostream>
+# include <string>
+# include <vector>
+# include <sys/socket.h>
+# include <arpa/inet.h>
+# include "Client.hpp"
+# include <fcntl.h>
+# include <poll.h>
+# include <unistd.h>
+# include "Client.hpp"
+
+class Server
+{
+    private:
+        int _port;
+        std::string _password;
+        int _serverSocket;
+        std::vector<Client> _clients;
+        std::vector<struct pollfd> _pollFds;
+
+        void createSocket();
+        void configureSocket();
+        void bindSocket();
+        void listenSocket();
+        void acceptClient();
+        void setNonBlocking(int fd);
+        void addPollFd(int fd);
+        void removeClient(int fd);
+        Client *findClient(int fd);
+    public:
+        Server(int port, const std::string &password);
+        ~Server();
+
+        void run();
+
+};
+
+#endif
