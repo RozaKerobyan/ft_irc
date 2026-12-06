@@ -85,13 +85,26 @@ void Server::run()
 
         if (ret == -1)
             throw std::runtime_error("Poll failed");
-        for (size_t i = 0; i < _pollFds.size(); i++)
+        size_t i = 0;
+        while (i < _pollFds.size())
         {
-            if (_pollFds[i].revents & POLLIN)
+            bool removed = false;
+            short events = _pollFds[i].revents;
+
+            if (_pollFds[i].fd == _serverSocket)
             {
-                if (_pollFds[i].fd == _serverSocket)
+                if (events & POLLIN)
                     acceptClient();
-                else
+            }
+            else
+            {
+                if (events & (POLLHUP | POLLERR | POLLNVAL))
+                {
+                    int fd = _pollFds[i].fd;
+                    removeClient(fd);
+                    removed = true;
+                }
+                else if (events & POLLIN)
                 {
                     Client *client = findClient(_pollFds[i].fd);
 
@@ -100,13 +113,31 @@ void Server::run()
                         if (client->receiveData())
                         {
                             std::vector<Message> messages = client->processInput();
-                            std::cout << "Data: " << std::endl; // temprorary message
+
+                            for (size_t j = 0; j < messages.size(); j++)
+                            {
+                                std::cout << "Command: " << messages[j].getCommand() << std::endl;
+                                std::vector<std::string> params = messages[j].getParams();
+                                if (messages[j].getCommand() == "NICK")
+                                {
+                                    handleNick(*client, messages[j]);
+                                    std::cout << "Nickname: " << client->getNickname() << std::endl;
+                                }
+                                for (size_t k = 0; k < params.size(); k++)
+                                    std::cout << "Parameter: " << params[k] << std::endl;
+                            }
                         }
                         else
-                            removeClient(client->getFd());
+                        {
+                            int fd = client->getFd();
+                            removeClient(fd);
+                            removed = true;
+                        }
                     }
                 }
             }
+            if (!removed)
+                i++;
         }
     }
 }
@@ -141,4 +172,17 @@ void Server::removeClient(int fd)
             break ;
         }
     }
+}
+
+void Server::handleNick(Client &client, const Message &message)
+{
+    std::vector<std::string> params = message.getParams();
+
+    if (params.empty())
+    {
+        std::cout << "Error: No nickname given" << std::endl;
+        return ;
+    }
+    
+    client.setNickname(params[0]);
 }

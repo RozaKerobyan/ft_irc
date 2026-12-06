@@ -43,10 +43,12 @@ std::vector<Message> Client::processInput()
     std::vector<Message> messages;
     size_t pos;
 
-    while ((pos = _inputBuffer.find("\r\n")) != std::string::npos)
+    while ((pos = _inputBuffer.find("\n")) != std::string::npos)
     {
         std::string cmd = _inputBuffer.substr(0, pos);
-        _inputBuffer.erase(0, pos + 2);
+        if (!cmd.empty() && cmd[cmd.size() - 1] == '\r')
+            cmd.erase(cmd.size() - 1);
+        _inputBuffer.erase(0, pos + 1);
 
         Message msg;
         msg.parse(cmd);

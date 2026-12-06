@@ -35,7 +35,7 @@ class Server
         ~Server();
 
         void run();
-
+        void handleNick(Client &client, const Message &message);
 };
 
 #endif
