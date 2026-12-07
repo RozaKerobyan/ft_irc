@@ -12,6 +12,7 @@
 # include <unistd.h>
 # include "Client.hpp"
 # include <cctype>
+# include "Command.hpp"
 
 class Server
 {
@@ -30,7 +31,11 @@ class Server
         void setNonBlocking(int fd);
         void addPollFd(int fd);
         void removeClient(int fd);
+        void updatePollEvents(int fd);
+        void queueMessage(int fd, const std::string &message);
+
         Client *findClient(int fd);
+
         bool checkDoubleNickname(const std::string &nickname, int exceptFd) const;
         bool isValidNickname(const std::string &nickname) const;
         

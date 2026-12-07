@@ -50,19 +50,23 @@ void Server::acceptClient()
     if (clientFd == -1)
         throw std::runtime_error("Failed to accept client");
     
+    try
+    {
+        setNonBlocking(clientFd);
+    }
+    catch (...)
+    {
+        close(clientFd);
+        throw ;
+    }
     std::cout << "New client connected!" << std::endl; // temprorary message
-    setNonBlocking(clientFd);
     _clients.push_back(Client(clientFd));
     addPollFd(clientFd);
 }
 
 void Server::setNonBlocking(int fd)
 {
-    int flags = fcntl(fd, F_GETFL, 0);
-
-    if (flags == -1)
-        throw std::runtime_error("Failed to get socket flags");
-    if (fcntl(fd, F_SETFL, flags | O_NONBLOCK) == -1)
+    if (fcntl(fd, F_SETFL, O_NONBLOCK) == -1)
         throw std::runtime_error("Failed to set non-blocking mode");
 }
 
@@ -104,34 +108,51 @@ void Server::run()
                     removeClient(fd);
                     removed = true;
                 }
-                else if (events & POLLIN)
+                else 
                 {
-                    Client *client = findClient(_pollFds[i].fd);
-
-                    if (client != NULL)
+                    if (events & POLLIN)
                     {
-                        if (client->receiveData())
-                        {
-                            std::vector<Message> messages = client->processInput();
+                        Client *client = findClient(_pollFds[i].fd);
 
-                            for (size_t j = 0; j < messages.size(); j++)
+                        if (client != NULL)
+                        {
+                            if (client->receiveData())
                             {
-                                std::cout << "Command: " << messages[j].getCommand() << std::endl;
-                                std::vector<std::string> params = messages[j].getParams();
-                                if (messages[j].getCommand() == "NICK")
+                                std::vector<Message> messages = client->processInput();
+
+                                for (size_t j = 0; j < messages.size(); j++)
                                 {
-                                    handleNick(*client, messages[j]);
-                                    std::cout << "Nickname: " << client->getNickname() << std::endl;
+                                    std::cout << "Command: " << messages[j].getCommand() << std::endl;
+                                    std::vector<std::string> params = messages[j].getParams();
+                                    for (size_t k = 0; k < params.size(); k++)
+                                        std::cout << "Parameter: " << params[k] << std::endl;
+                                    
+                                    Command::execute(*this, *client, messages[j]);
                                 }
-                                for (size_t k = 0; k < params.size(); k++)
-                                    std::cout << "Parameter: " << params[k] << std::endl;
+                            }
+                            else
+                            {
+                                int fd = client->getFd();
+                                removeClient(fd);
+                                removed = true;
                             }
                         }
-                        else
+                    }
+                    if (!removed && (events & POLLOUT))
+                    {
+                        Client *client = findClient(_pollFds[i].fd);
+
+                        if (client != NULL)
                         {
                             int fd = client->getFd();
-                            removeClient(fd);
-                            removed = true;
+
+                            if (!client->sendData())
+                            {
+                                removeClient(fd);
+                                removed = true;
+                            }
+                            else
+                                updatePollEvents(fd);
                         }
                     }
                 }
@@ -206,6 +227,7 @@ bool Server::isValidNickname(const std::string &nickname) const
     }
     return (true);
 }
+
 void Server::handleNick(Client &client, const Message &message)
 {
     std::vector<std::string> params = message.getParams();
@@ -226,4 +248,36 @@ void Server::handleNick(Client &client, const Message &message)
         return ;
     }
     client.setNickname(params[0]);
+    queueMessage(client.getFd(), ":server 001 " + client.getNickname() + " :Welcome to IRC\r\n");
 }
+
+void Server::updatePollEvents(int fd)
+{
+    Client *client = findClient(fd);
+    
+    if (client == NULL)
+        return ;
+    
+    for (size_t i = 0; i < _pollFds.size(); i++)
+    {
+        if (_pollFds[i].fd == fd)
+        {
+            _pollFds[i].events = POLLIN;
+            
+            if (client->hasPendingOutput())
+                _pollFds[i].events |= POLLOUT;
+            return ;    
+        }
+    }
+}
+
+void Server::queueMessage(int fd, const std::string &message)
+{
+    Client *client = findClient(fd);
+
+    if (client == NULL)
+        return ;
+    
+    client->queueMessage(message);
+    updatePollEvents(fd);
+}   

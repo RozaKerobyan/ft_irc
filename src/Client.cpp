@@ -1,7 +1,7 @@
 #include "Client.hpp"
 #include "Message.hpp"
 
-Client::Client(int fd) : _fd(fd), _nickname(""), _inputBuffer("") {}
+Client::Client(int fd) : _fd(fd), _nickname(""), _inputBuffer(""), _outputBuffer("") {}
 
 Client::~Client() {}
 
@@ -20,22 +20,7 @@ bool Client::receiveData()
         _inputBuffer.append(buffer, bytesReceived);
         return (true);
     }
-    else if (bytesReceived == 0) // client disconnect
-    {
-        return (false);
-    }
-    else if (errno == EAGAIN || errno == EWOULDBLOCK) // no data avaliable right now
-    {
-        return (true);
-    }
-    else if (errno == EINTR)
-    {
-        return (true);
-    }
-    else
-    {
-        return (false);
-    }
+    return (false);
 }
 
 std::vector<Message> Client::processInput()
@@ -66,3 +51,28 @@ std::string Client::getNickname() const
 {
     return (_nickname);
 }
+
+void Client::queueMessage(const std::string &message)
+{
+    _outputBuffer += message;
+}
+
+bool Client::sendData()
+{
+    if (_outputBuffer.empty())
+        return (true);
+    
+    ssize_t byteSent = send(_fd, _outputBuffer.c_str(), _outputBuffer.size(), 0);
+    
+    if (byteSent <= 0)
+        return (false);
+
+    _outputBuffer.erase(0, byteSent);
+    return (true);
+}
+
+bool Client::hasPendingOutput() const
+{
+    return (!_outputBuffer.empty());
+}
+

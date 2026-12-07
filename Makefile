@@ -1,7 +1,7 @@
 NAME    = ircserv
 CPP      = c++
 CPP_FLAGS  = -Wall -Wextra -Werror -std=c++98
-SRCS    = src/main.cpp src/Server.cpp src/Client.cpp src/Channel.cpp src/Message.cpp
+SRCS    = src/main.cpp src/Server.cpp src/Client.cpp src/Channel.cpp src/Message.cpp src/Command.cpp
 OBJS    = $(SRCS:.cpp=.o)
 INCLUDES = -Iinc
 
