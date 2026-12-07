@@ -11,6 +11,7 @@
 # include <poll.h>
 # include <unistd.h>
 # include "Client.hpp"
+# include <cctype>
 
 class Server
 {
@@ -30,6 +31,9 @@ class Server
         void addPollFd(int fd);
         void removeClient(int fd);
         Client *findClient(int fd);
+        bool checkDoubleNickname(const std::string &nickname, int exceptFd) const;
+        bool isValidNickname(const std::string &nickname) const;
+        
     public:
         Server(int port, const std::string &password);
         ~Server();

@@ -174,6 +174,38 @@ void Server::removeClient(int fd)
     }
 }
 
+bool Server::checkDoubleNickname(const std::string &nickname, int exceptFd) const
+{
+    for (size_t i = 0; i < _clients.size(); i++)
+    {
+        if (_clients[i].getFd() != exceptFd && _clients[i].getNickname() == nickname)
+            return (true);
+    }
+    return (false);
+}
+
+bool Server::isValidNickname(const std::string &nickname) const
+{
+    if (nickname.empty() || nickname.size() > 9)
+        return (false);
+    if (!std::isalpha(nickname[0]) && nickname[0] != '['
+        && nickname[0] != ']' && nickname[0] != '\\'
+        && nickname[0] != '`' && nickname[0] != '_'
+        && nickname[0] != '^' && nickname[0] != '{'
+        && nickname[0] != '}' && nickname[0] != '|')
+        return (false);
+    for (size_t i = 1; i < nickname.size(); i++)
+    {
+        if (!std::isalnum(nickname[i]) && nickname[i] != '-'
+            && nickname[i] != '[' && nickname[i] != ']'
+            && nickname[i] != '\\' && nickname[i] != '`'
+            && nickname[i] != '_' && nickname[i] != '^'
+            && nickname[i] != '{' && nickname[i] != '}'
+            && nickname[i] != '|')
+            return (false);
+    }
+    return (true);
+}
 void Server::handleNick(Client &client, const Message &message)
 {
     std::vector<std::string> params = message.getParams();
@@ -183,6 +215,15 @@ void Server::handleNick(Client &client, const Message &message)
         std::cout << "Error: No nickname given" << std::endl;
         return ;
     }
-    
+    if (checkDoubleNickname(params[0], client.getFd()))
+    {
+        std::cout << "Error: Nickname already in use" << std::endl;
+        return ;
+    }
+    if (!isValidNickname(params[0]))
+    {
+        std::cout << "Error: Invalid nickanme" << std::endl;
+        return ;
+    }
     client.setNickname(params[0]);
 }
