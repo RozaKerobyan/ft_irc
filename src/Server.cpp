@@ -13,6 +13,24 @@ Server::Server(int port, const std::string &password)
 
 Server::~Server() {}
 
+bool Server::checkPassword(const std::string &password) const
+{
+    return (_password == password);
+}
+
+void Server::checkRegistration(Client &client)
+{
+    if (client.getRegistered())
+        return ;
+    if (client.getPass() && !client.getNickname().empty()
+        && !client.getUsername().empty())
+    {
+        client.setRegistered(true);
+        queueMessage(client.getFd(), ":server 001 " + client.getNickname()
+        + " :Welcome to IRC\r\n");
+    }
+}
+
 void Server::createSocket()
 {
     _serverSocket = socket(AF_INET, SOCK_STREAM, 0);
@@ -59,7 +77,7 @@ void Server::acceptClient()
         close(clientFd);
         throw ;
     }
-    std::cout << "New client connected!" << std::endl; // temprorary message
+    std::cout << "New client connected! - " << clientFd << std::endl; // temprorary message
     _clients.push_back(Client(clientFd));
     addPollFd(clientFd);
 }
@@ -122,11 +140,6 @@ void Server::run()
 
                                 for (size_t j = 0; j < messages.size(); j++)
                                 {
-                                    std::cout << "Command: " << messages[j].getCommand() << std::endl;
-                                    std::vector<std::string> params = messages[j].getParams();
-                                    for (size_t k = 0; k < params.size(); k++)
-                                        std::cout << "Parameter: " << params[k] << std::endl;
-                                    
                                     Command::execute(*this, *client, messages[j]);
                                 }
                             }
@@ -205,52 +218,6 @@ bool Server::checkDoubleNickname(const std::string &nickname, int exceptFd) cons
     return (false);
 }
 
-bool Server::isValidNickname(const std::string &nickname) const
-{
-    if (nickname.empty() || nickname.size() > 9)
-        return (false);
-    if (!std::isalpha(nickname[0]) && nickname[0] != '['
-        && nickname[0] != ']' && nickname[0] != '\\'
-        && nickname[0] != '`' && nickname[0] != '_'
-        && nickname[0] != '^' && nickname[0] != '{'
-        && nickname[0] != '}' && nickname[0] != '|')
-        return (false);
-    for (size_t i = 1; i < nickname.size(); i++)
-    {
-        if (!std::isalnum(nickname[i]) && nickname[i] != '-'
-            && nickname[i] != '[' && nickname[i] != ']'
-            && nickname[i] != '\\' && nickname[i] != '`'
-            && nickname[i] != '_' && nickname[i] != '^'
-            && nickname[i] != '{' && nickname[i] != '}'
-            && nickname[i] != '|')
-            return (false);
-    }
-    return (true);
-}
-
-void Server::handleNick(Client &client, const Message &message)
-{
-    std::vector<std::string> params = message.getParams();
-
-    if (params.empty())
-    {
-        std::cout << "Error: No nickname given" << std::endl;
-        return ;
-    }
-    if (checkDoubleNickname(params[0], client.getFd()))
-    {
-        std::cout << "Error: Nickname already in use" << std::endl;
-        return ;
-    }
-    if (!isValidNickname(params[0]))
-    {
-        std::cout << "Error: Invalid nickanme" << std::endl;
-        return ;
-    }
-    client.setNickname(params[0]);
-    queueMessage(client.getFd(), ":server 001 " + client.getNickname() + " :Welcome to IRC\r\n");
-}
-
 void Server::updatePollEvents(int fd)
 {
     Client *client = findClient(fd);
@@ -280,4 +247,5 @@ void Server::queueMessage(int fd, const std::string &message)
     
     client->queueMessage(message);
     updatePollEvents(fd);
-}   
+}
+

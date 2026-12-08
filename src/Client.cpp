@@ -1,7 +1,9 @@
 #include "Client.hpp"
 #include "Message.hpp"
 
-Client::Client(int fd) : _fd(fd), _nickname(""), _inputBuffer(""), _outputBuffer("") {}
+Client::Client(int fd) : _fd(fd), _verifyPass(false), _registered(false), 
+    _nickname(""), _inputBuffer(""), _outputBuffer(""), _username(""),
+    _realname(""){}
 
 Client::~Client() {}
 
@@ -76,3 +78,42 @@ bool Client::hasPendingOutput() const
     return (!_outputBuffer.empty());
 }
 
+void Client::setUsername(const std::string &username)
+{
+    _username = username;
+}
+
+void Client::setRealname(const std::string &realname)
+{
+    _realname = realname;
+}
+
+const std::string &Client::getUsername() const
+{
+    return (_username);
+}
+
+const std::string &Client::getRealname() const
+{
+    return (_realname);
+}
+
+void Client::setPass(bool verifyPass)
+{
+    _verifyPass = verifyPass;
+}
+
+bool Client::getPass() const
+{
+    return (_verifyPass);
+}
+
+void Client::setRegistered(bool registered)
+{
+    _registered = registered;
+}
+
+bool Client::getRegistered() const
+{
+    return (_registered);
+}

@@ -32,19 +32,18 @@ class Server
         void addPollFd(int fd);
         void removeClient(int fd);
         void updatePollEvents(int fd);
-        void queueMessage(int fd, const std::string &message);
 
         Client *findClient(int fd);
-
-        bool checkDoubleNickname(const std::string &nickname, int exceptFd) const;
-        bool isValidNickname(const std::string &nickname) const;
-        
     public:
         Server(int port, const std::string &password);
         ~Server();
 
         void run();
-        void handleNick(Client &client, const Message &message);
+        void queueMessage(int fd, const std::string &message);
+        void checkRegistration(Client &client);
+
+        bool checkDoubleNickname(const std::string &nickname, int exceptFd) const;
+        bool checkPassword(const std::string &password) const;  
 };
 
 #endif
