@@ -188,6 +188,12 @@ Client *Server::findClient(int fd)
 
 void Server::removeClient(int fd)
 {
+    Client *client = findClient(fd);
+    std::string nickname = "*";
+
+    if (client != NULL && !client->getNickname().empty())
+        nickname = client->getNickname();
+    std::cout << "Client " << nickname << " disconnected!" << std::endl;
     close(fd);
 
     for (size_t i = 0; i < _pollFds.size(); i++)
@@ -249,3 +255,18 @@ void Server::queueMessage(int fd, const std::string &message)
     updatePollEvents(fd);
 }
 
+Channel *Server::findChannel(const std::string &name)
+{
+    for (size_t i = 0; i < _channels.size(); i++)
+    {
+        if (_channels[i].getName() == name)
+            return (&_channels[i]);
+    }
+    return (NULL);
+}
+
+Channel *Server::createChannel(const std::string &name)
+{
+    _channels.push_back(Channel(name));
+    return (&_channels.back());
+}

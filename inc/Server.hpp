@@ -10,9 +10,9 @@
 # include <fcntl.h>
 # include <poll.h>
 # include <unistd.h>
-# include "Client.hpp"
 # include <cctype>
 # include "Command.hpp"
+# include "Channel.hpp"
 
 class Server
 {
@@ -34,6 +34,8 @@ class Server
         void updatePollEvents(int fd);
 
         Client *findClient(int fd);
+        std::vector<Channel> _channels;
+
     public:
         Server(int port, const std::string &password);
         ~Server();
@@ -43,7 +45,10 @@ class Server
         void checkRegistration(Client &client);
 
         bool checkDoubleNickname(const std::string &nickname, int exceptFd) const;
-        bool checkPassword(const std::string &password) const;  
+        bool checkPassword(const std::string &password) const; 
+        
+        Channel *findChannel(const std::string &name);
+        Channel *createChannel(const std::string &name);
 };
 
 #endif

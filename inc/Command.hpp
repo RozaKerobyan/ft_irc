@@ -16,7 +16,10 @@ class Command
         static void handleNick(Server &server, Client &client, const Message &message);
         static void handleUser(Server &server, Client &client, const Message &message);
         static void handlePass(Server &server, Client &client, const Message &message);
+        static void handleJoin(Server &server, Client &client, const Message &message);
+        
         static bool isValidNickname(const std::string &nickname);
+        static bool isValidChannelName(const std::string &name);
     public:
         static void execute(Server &server, Client &client, const Message &message);
 };

@@ -4,12 +4,20 @@ void Command::execute(Server &server, Client &client, const Message &message)
 {
     std::string command = message.getCommand();
 
+    if (!client.getRegistered() && command != "PASS" 
+        && command != "NICK" && command != "USER")
+    {
+        server.queueMessage(client.getFd(), ":server 451 * :You have not registered\r\n");
+        return ;
+    }
     if (command == "NICK")
         Command::handleNick(server, client, message);
     else if (command == "USER")
         Command::handleUser(server, client, message);
     else if (command == "PASS")
         Command::handlePass(server, client, message);
+    else if (command == "JOIN")
+        Command::handleJoin(server, client, message);
     else
     {
         server.queueMessage(client.getFd(), 
@@ -107,4 +115,46 @@ void Command::handlePass(Server &server, Client &client, const Message &message)
     }
     client.setPass(true);
     server.checkRegistration(client);
+}
+
+void Command::handleJoin(Server &server, Client &client, const Message &message)
+{
+    std::vector<std::string> params = message.getParams();
+
+    if (params.empty())
+    {
+        server.queueMessage(client.getFd(), ":server 461 " + client.getNickname()
+        + " JOIN :Not enough parameters\r\n");
+        return ;
+    }
+    std::string channelName = params[0];
+    if (!isValidChannelName(channelName))
+    {
+        server.queueMessage(client.getFd(), ":server 476 " + client.getNickname()
+        + " " + channelName + " :Bad Channel Mask\r\n");
+        return ;
+    }
+    
+    Channel *channel = server.findChannel(channelName);
+
+    if (channel == NULL)
+        channel = server.createChannel(channelName);
+    if (channel->hasMember(client.getFd()))
+        return ;
+    channel->addMember(client.getFd());
+    std::string reply = ":" + client.getNickname() + "!" + 
+    client.getUsername() + "@localhost JOIN " + channelName + "\r\n";
+    const std::vector<int> &members = channel->getMembers();
+
+    for (size_t i = 0; i < members.size(); i++)
+        server.queueMessage(members[i], reply);
+}
+
+bool Command::isValidChannelName(const std::string &name)
+{
+    if (name.empty() || name[0] != '#')
+        return (false);
+    if (name.size() == 1)
+        return (false);
+    return (true);
 }
