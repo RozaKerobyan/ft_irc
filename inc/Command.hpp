@@ -5,6 +5,7 @@
 # include "Client.hpp"
 # include "Message.hpp"
 # include <string>
+# include <sstream>
 
 class Server;
 class Client;
@@ -17,6 +18,10 @@ class Command
         static void handleUser(Server &server, Client &client, const Message &message);
         static void handlePass(Server &server, Client &client, const Message &message);
         static void handleJoin(Server &server, Client &client, const Message &message);
+        static void handlePart(Server &server, Client &client, const Message &message);
+        static void handleQuit(Server &server, Client &client, const Message &message);
+        static void handleNames(Server &server, Client &client, const Message &message);
+        static void handleList(Server &server, Client &client, const Message &message);
         
         static bool isValidNickname(const std::string &nickname);
         static bool isValidChannelName(const std::string &name);

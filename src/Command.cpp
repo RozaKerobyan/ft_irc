@@ -18,6 +18,14 @@ void Command::execute(Server &server, Client &client, const Message &message)
         Command::handlePass(server, client, message);
     else if (command == "JOIN")
         Command::handleJoin(server, client, message);
+    else if (command == "PART")
+        Command::handlePart(server, client, message);
+    else if (command == "QUIT")
+        Command::handleQuit(server, client, message);
+    else if (command == "NAMES")
+        Command::handleNames(server, client, message);
+    else if (command == "LIST")
+        Command::handleList(server, client, message);
     else
     {
         server.queueMessage(client.getFd(), 
@@ -157,4 +165,110 @@ bool Command::isValidChannelName(const std::string &name)
     if (name.size() == 1)
         return (false);
     return (true);
+}
+
+void Command::handlePart(Server &server, Client &client, const Message &message)
+{
+    std::vector<std::string> params = message.getParams();
+
+    if (params.empty())
+    {
+        server.queueMessage(client.getFd(), ":server 461 " + client.getNickname()
+        +  " PART :Not enough parameters\r\n");
+        return ;
+    }
+
+    std::string channelName = params[0];
+    Channel *channel = server.findChannel(channelName);
+
+    if (channel == NULL)
+    {
+        server.queueMessage(client.getFd(), "server 403 " + client.getNickname()
+        +  " " +  channelName + ":No such channel\r\n");
+    }
+    if (!channel->hasMember(client.getFd()))
+    {
+        server.queueMessage(client.getFd(), ":server 442 " + client.getNickname()
+        + " " + channelName + " :You're not on that channel\r\n");
+        return ;
+    }
+    std::string reply = ":" + client.getNickname() + "!" + client.getUsername()
+    + "@localhost PART " + channelName + "\r\n";
+    const std::vector<int> &members = channel->getMembers();
+
+    for (size_t i = 0; i < members.size(); i++)
+        server.queueMessage(members[i], reply);
+    
+    channel->removeMember(client.getFd());
+}
+
+void Command::handleQuit(Server &server, Client &client, const Message &message)
+{
+    std::vector<std::string> params = message.getParams();
+    std::string reason = "Client Quit";
+
+    if (!params.empty())
+        reason = params[0];
+
+    std::string reply = ":" + client.getNickname() + "!"
+    + client.getUsername() + "@localhost QUIT :" + reason + "\r\n";
+
+    server.sendToClientChannels(client.getFd(), reply);
+    server.removeClient(client.getFd());
+}
+
+void Command::handleNames(Server &server, Client &client, const Message &message)
+{
+    std::vector<std::string> params = message.getParams();
+
+    if (params.empty())
+    {
+        return ;
+    }
+    std::string channelName = params[0];
+    Channel *channel = server.findChannel(channelName);
+    if (channel == NULL)
+    {
+        server.queueMessage(client.getFd(), ":server 366 " + client.getNickname()
+        + " " + channelName + " :End of NAMES list\r\n");
+        return ;
+    }
+    const std::vector<int> &members = channel->getMembers();
+    std::string names;
+    for (size_t i = 0; i < members.size(); i++)
+    {
+        Client *member = server.findClient(members[i]);
+        if (member != NULL)
+        {
+            if (!names.empty())
+                names += " ";
+            names += member->getNickname();
+        }
+    }
+    std::string reply = ":server 353 " + client.getNickname()
+    + " = " + channelName + " :" + names + "\r\n";
+    server.queueMessage(client.getFd(), reply);
+    server.queueMessage(client.getFd(), ":server 366 " + client.getNickname() + " "
+    + channelName + " :End of NAMES list\r\n");
+}
+
+void Command::handleList(Server &server, Client &client, const Message &message)
+{
+    (void)message;
+
+    const std::vector<Channel> &channels = server.getChannels();
+    for (size_t i = 0; i < channels.size(); i++)
+    {
+        std::string channelName = channels[i].getName();
+        size_t memberCount = channels[i].getMembers().size();
+
+        std::ostringstream count;
+        count << memberCount;
+
+        std::string reply = ":server 322 " + client.getNickname()
+        + " " + channelName + " " + count.str() + " :Channel topic\r\n"; // temp msg
+
+        server.queueMessage(client.getFd(), reply);
+    }
+    server.queueMessage(client.getFd(), ":server 323 " + client.getNickname() + " :End of LIST\r\n");
 }

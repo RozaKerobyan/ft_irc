@@ -130,7 +130,8 @@ void Server::run()
                 {
                     if (events & POLLIN)
                     {
-                        Client *client = findClient(_pollFds[i].fd);
+                        int fd = _pollFds[i].fd;
+                        Client *client = findClient(fd);
 
                         if (client != NULL)
                         {
@@ -141,6 +142,11 @@ void Server::run()
                                 for (size_t j = 0; j < messages.size(); j++)
                                 {
                                     Command::execute(*this, *client, messages[j]);
+                                    if (findClient(fd) == NULL)
+                                    {
+                                        removed = true;
+                                        break ;
+                                    }
                                 }
                             }
                             else
@@ -203,6 +209,15 @@ void Server::removeClient(int fd)
             _pollFds.erase(_pollFds.begin() + i);
             break ;
         }
+    }
+    size_t i = 0;
+    while (i < _channels.size())
+    {
+        _channels[i].removeMember(fd);
+        if (_channels[i].getMembers().empty())
+            _channels.erase(_channels.begin() + i);
+        else
+            i++;
     }
     for (size_t i = 0; i < _clients.size(); i++)
     {
@@ -269,4 +284,24 @@ Channel *Server::createChannel(const std::string &name)
 {
     _channels.push_back(Channel(name));
     return (&_channels.back());
+}
+
+void Server::sendToClientChannels(int fd, const std::string &message)
+{
+    for (size_t i = 0; i < _channels.size(); i++)
+    {
+        if (!_channels[i].hasMember(fd))
+            continue ;
+        const std::vector<int> &members = _channels[i].getMembers();
+        for (size_t j = 0; j < members.size(); j++)
+        {
+            if (members[j] != fd)
+                queueMessage(members[j], message);
+        }  
+    }
+}
+
+const std::vector<Channel> &Server::getChannels() const
+{
+    return (_channels);
 }

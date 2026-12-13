@@ -30,12 +30,9 @@ class Server
         void acceptClient();
         void setNonBlocking(int fd);
         void addPollFd(int fd);
-        void removeClient(int fd);
         void updatePollEvents(int fd);
 
-        Client *findClient(int fd);
         std::vector<Channel> _channels;
-
     public:
         Server(int port, const std::string &password);
         ~Server();
@@ -43,12 +40,17 @@ class Server
         void run();
         void queueMessage(int fd, const std::string &message);
         void checkRegistration(Client &client);
+        void sendToClientChannels(int fd, const std::string &message);
+        void removeClient(int fd);
 
         bool checkDoubleNickname(const std::string &nickname, int exceptFd) const;
         bool checkPassword(const std::string &password) const; 
         
+        Client *findClient(int fd);
         Channel *findChannel(const std::string &name);
         Channel *createChannel(const std::string &name);
+
+        const std::vector<Channel> &getChannels() const;
 };
 
 #endif
