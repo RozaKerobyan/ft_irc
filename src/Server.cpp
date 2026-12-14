@@ -305,3 +305,13 @@ const std::vector<Channel> &Server::getChannels() const
 {
     return (_channels);
 }
+
+Client *Server::findClientByNickname(const std::string &nickname)
+{
+    for (size_t i = 0; i < _clients.size(); i++)
+    {
+        if (_clients[i].getNickname() == nickname)
+            return(&_clients[i]);
+    }
+    return (NULL);
+}

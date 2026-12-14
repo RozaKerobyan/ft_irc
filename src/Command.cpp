@@ -26,6 +26,10 @@ void Command::execute(Server &server, Client &client, const Message &message)
         Command::handleNames(server, client, message);
     else if (command == "LIST")
         Command::handleList(server, client, message);
+    else if (command == "PRIVMSG")
+        Command::handlePrivmsg(server, client, message);
+    else if (command == "TOPIC")
+        Command::handleTopic(server, client, message);
     else
     {
         server.queueMessage(client.getFd(), 
@@ -271,4 +275,112 @@ void Command::handleList(Server &server, Client &client, const Message &message)
         server.queueMessage(client.getFd(), reply);
     }
     server.queueMessage(client.getFd(), ":server 323 " + client.getNickname() + " :End of LIST\r\n");
+}
+
+void Command::handlePrivmsg(Server &server, Client &client, const Message &message)
+{
+    std::vector<std::string> params = message.getParams();
+
+    if (params.empty())
+    {
+        server.queueMessage(client.getFd(), ":server 411 " + client.getNickname()
+        + " :No recipient given (PRIVMSG)\r\n");
+        return ;
+    }
+    if (params.size() < 2 || params[1].empty())
+    {
+        server.queueMessage(client.getFd(), ":server 412 " + client.getNickname()
+        + " :No text to send\r\n");
+        return ;
+    }
+    
+    std::string recipient = params[0];
+    std::string text = params[1];
+    std::string sender = ":" + client.getNickname() + "!" + client.getUsername() + "@localhost";
+    std::string reply = sender + " PRIVMSG " + recipient + " :" + text + "\r\n";
+    
+    if (recipient[0] == '#') // channnel msg
+    {
+        Channel *channel = server.findChannel(recipient);
+    
+        if (channel == NULL)
+        {
+            server.queueMessage(client.getFd(), ":server 403 " + client.getNickname()
+            + " " + recipient + " :No such channel\r\n");
+            return ;
+        }
+        if (!channel->hasMember(client.getFd()))
+        {
+            server.queueMessage(client.getFd(), ":server 404 " + client.getNickname()
+            + " " + recipient + " :Can't send to channel\r\n");
+            return ;
+        }
+
+        const std::vector<int> &members = channel->getMembers();
+        for (size_t i = 0; i < members.size(); i++)
+        {
+            if (members[i] != client.getFd())
+                server.queueMessage(members[i], reply);
+        }
+    }
+    else // priv msg
+    {
+        Client *target = server.findClientByNickname(recipient);
+
+        if (target == NULL)
+        {
+            server.queueMessage(client.getFd(), ":server 401 " + client.getNickname()
+            + " " + recipient + " :No such nick/channel\r\n");
+            return ;
+        }
+        server.queueMessage(target->getFd(), reply);
+    }
+}
+
+void Command::handleTopic(Server &server, Client &client, const Message &message)
+{
+    std::vector<std::string> params = message.getParams();
+    std::string channelName = params[0];
+    Channel *channel = server.findChannel(channelName);
+
+    if (params.empty())
+    {
+        server.queueMessage(client.getFd(), ":server 461 " + client.getNickname()
+        + " TOPIC :Not enough parameters\r\n");
+        return ;
+    }
+    if (channel == NULL)
+    {
+        server.queueMessage(client.getFd(), ":server 403 " + client.getNickname()
+        + " " + channelName + " :No such channel\r\n");
+        return ;
+    }
+    if (params.size() == 1)
+    {
+        std::string topic = channel->getTopic();
+
+        if (topic.empty())
+        {
+            server.queueMessage(client.getFd(), ":server 331 " + client.getNickname()
+            + " " + channelName + " :No topic is set\r\n");
+        }
+        else
+        {
+            server.queueMessage(client.getFd(), ":server 332 " + client.getNickname()
+            + " " + channelName + " :" + topic + "\r\n");
+        }
+        return ;
+    }
+
+    std::string newTopic = params[1];
+    channel->setTopic(newTopic);
+
+    std::string reply = ":" + client.getNickname() + "!" + client.getUsername() + "@localhost TOPIC "
+    + channelName + " :" + newTopic + "\r\n";
+
+    const std::vector<int> &members = channel->getMembers();
+    for (size_t i = 0; i < members.size(); i++)
+    {
+        server.queueMessage(members[i], reply);
+    }
 }

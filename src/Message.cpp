@@ -22,9 +22,8 @@ void Message::parse(const std::string &line)
             std::getline(iss, trailing);
 
             param.erase(0, 1);
-            if (!trailing.empty() && trailing[0] == ' ')
-                trailing.erase(0, 1);
-            param += trailing;
+            if (!trailing.empty())
+                param += trailing;
             _params.push_back(param);
             break ;
         }

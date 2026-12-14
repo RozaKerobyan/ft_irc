@@ -47,6 +47,7 @@ class Server
         bool checkPassword(const std::string &password) const; 
         
         Client *findClient(int fd);
+        Client *findClientByNickname(const std::string &nickname);
         Channel *findChannel(const std::string &name);
         Channel *createChannel(const std::string &name);
 

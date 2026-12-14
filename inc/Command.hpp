@@ -22,6 +22,8 @@ class Command
         static void handleQuit(Server &server, Client &client, const Message &message);
         static void handleNames(Server &server, Client &client, const Message &message);
         static void handleList(Server &server, Client &client, const Message &message);
+        static void handlePrivmsg(Server &server, Client &client, const Message &message);
+        static void handleTopic(Server &server, Client &client, const Message &message);
         
         static bool isValidNickname(const std::string &nickname);
         static bool isValidChannelName(const std::string &name);

@@ -1,6 +1,6 @@
 #include "Channel.hpp"
 
-Channel::Channel(const std::string &name) : _name(name) {}
+Channel::Channel(const std::string &name) : _name(name), _topic(""), _members() {}
 
 std::string Channel::getName() const
 {
@@ -37,4 +37,14 @@ bool Channel::hasMember(int fd) const
 const std::vector<int> &Channel::getMembers() const
 {
     return (_members);
+}
+
+void Channel::setTopic(const std::string &topic)
+{
+    _topic = topic;
+}
+
+std::string Channel::getTopic() const
+{
+    return (_topic);
 }
