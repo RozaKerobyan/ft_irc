@@ -30,6 +30,8 @@ void Command::execute(Server &server, Client &client, const Message &message)
         Command::handlePrivmsg(server, client, message);
     else if (command == "TOPIC")
         Command::handleTopic(server, client, message);
+    else if (command == "MODE")
+        Command::handleMode(server, client, message);
     else
     {
         server.queueMessage(client.getFd(), 
@@ -148,12 +150,21 @@ void Command::handleJoin(Server &server, Client &client, const Message &message)
     }
     
     Channel *channel = server.findChannel(channelName);
+    bool newChannel = false;
 
     if (channel == NULL)
+    {
         channel = server.createChannel(channelName);
+        newChannel = true;
+    }
     if (channel->hasMember(client.getFd()))
         return ;
+
     channel->addMember(client.getFd());
+
+    if (newChannel)
+        channel->addOperator(client.getFd());
+    
     std::string reply = ":" + client.getNickname() + "!" + 
     client.getUsername() + "@localhost JOIN " + channelName + "\r\n";
     const std::vector<int> &members = channel->getMembers();
@@ -312,7 +323,7 @@ void Command::handlePrivmsg(Server &server, Client &client, const Message &messa
         if (!channel->hasMember(client.getFd()))
         {
             server.queueMessage(client.getFd(), ":server 404 " + client.getNickname()
-            + " " + recipient + " :Can't send to channel\r\n");
+            + " " + recipient + " :Cannot send to channel\r\n");
             return ;
         }
 
@@ -373,6 +384,14 @@ void Command::handleTopic(Server &server, Client &client, const Message &message
     }
 
     std::string newTopic = params[1];
+
+    if (channel->getTopicAllow() && !channel->isOperator(client.getFd()))
+    {
+        server.queueMessage(client.getFd(), ":server 482 " + client.getNickname()
+        + " " + channelName + " :You're not channel operator\r\n");
+        return ;
+    }
+
     channel->setTopic(newTopic);
 
     std::string reply = ":" + client.getNickname() + "!" + client.getUsername() + "@localhost TOPIC "
@@ -383,4 +402,76 @@ void Command::handleTopic(Server &server, Client &client, const Message &message
     {
         server.queueMessage(members[i], reply);
     }
+}
+
+void Command::handleMode(Server &server, Client &client, const Message &message)
+{
+    std::vector<std::string> params = message.getParams();
+
+    if (params.empty())
+    {
+        server.queueMessage(client.getFd(), ":server 461 " + client.getNickname()
+        + " MODE :Not enough parameters\r\n");
+        return ;
+    }
+
+    std::string channelName = params[0];
+    Channel *channel = server.findChannel(channelName);
+
+    if (channel == NULL)
+    {
+        server.queueMessage(client.getFd(), ":server 403 " + client.getNickname()
+        + " " + channelName + " :No such channel\r\n");
+        return ;
+    }
+    if (!channel->hasMember(client.getFd()))
+    {
+        server.queueMessage(client.getFd(), ":server 442 " + client.getNickname()
+        + " " + channelName + " :You're not on that channel\r\n");
+        return ;
+    }
+    if (params.size() == 1)
+    {
+        std::string modes = "+";
+
+        if (channel->getTopicAllow())
+            modes += "t";
+        else
+            modes += "";
+
+        server.queueMessage(client.getFd(), ":server 324 " + client.getNickname()
+        + " " + channelName + " " + modes + "\r\n");
+
+        return ;
+    }
+    if (params.size() > 1)
+    {
+        if (!channel->isOperator(client.getFd()))
+        {
+            server.queueMessage(client.getFd(), ":server 482 " + client.getNickname()
+            + " " + channelName + " :You're not channel operator\r\n");
+            return ;
+        }
+    }
+
+    std::string mode = params[1];
+
+    if (mode == "+t")
+        channel->setTopicAllow(true);
+    else if (mode == "-t")
+        channel->setTopicAllow(false);
+    else
+    {
+        server.queueMessage(client.getFd(),":server 472 " + client.getNickname()
+        + " " + mode + " :Unknown mode char\r\n");
+        return ;
+    }
+
+    std::string reply = ":" + client.getNickname() + "!" + client.getUsername() + "@localhost MODE "
+    + channelName + " " + mode + "\r\n";
+
+    const std::vector<int> &members = channel->getMembers();
+
+    for (size_t i = 0; i < members.size(); i++)
+        server.queueMessage(members[i], reply);
 }

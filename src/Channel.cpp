@@ -1,6 +1,7 @@
 #include "Channel.hpp"
 
-Channel::Channel(const std::string &name) : _name(name), _topic(""), _members() {}
+Channel::Channel(const std::string &name) : _name(name), _topic(""), 
+_members(), _operators(), _topicAllow(false) {}
 
 std::string Channel::getName() const
 {
@@ -47,4 +48,42 @@ void Channel::setTopic(const std::string &topic)
 std::string Channel::getTopic() const
 {
     return (_topic);
+}
+
+void Channel::addOperator(int fd)
+{
+    if (!isOperator(fd))
+        _operators.push_back(fd);
+}
+
+void Channel::removeOperator(int fd)
+{
+    for (size_t i = 0; i < _operators.size(); i++)
+    {
+        if (_operators[i] == fd)
+        {
+            _operators.erase(_operators.begin() + i);
+            return ;
+        }
+    }
+}
+
+bool Channel::isOperator(int fd) const
+{
+    for (size_t i = 0; i < _operators.size(); i++)
+    {
+        if (_operators[i] == fd)
+            return (true);
+    }
+    return (false);
+}
+
+void Channel::setTopicAllow(bool allow)
+{
+    _topicAllow = allow;
+}
+
+bool Channel::getTopicAllow() const
+{
+    return (_topicAllow);
 }
