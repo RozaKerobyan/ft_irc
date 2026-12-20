@@ -32,6 +32,10 @@ void Command::execute(Server &server, Client &client, const Message &message)
         Command::handleTopic(server, client, message);
     else if (command == "MODE")
         Command::handleMode(server, client, message);
+    else if (command == "INVITE")
+        Command::handleInvite(server, client, message);
+    else if (command == "KICK")
+        Command::handleKick(server, client, message);
     else
     {
         server.queueMessage(client.getFd(), 
@@ -159,9 +163,31 @@ void Command::handleJoin(Server &server, Client &client, const Message &message)
     }
     if (channel->hasMember(client.getFd()))
         return ;
-
+    if (!channel->getKey().empty())
+    {
+        if (params.size() < 2 || params[1] != channel->getKey())
+        {
+            server.queueMessage(client.getFd(), ":server 475 " + client.getNickname()
+            + " " + channelName + " :Cannot join channel (+k)\r\n");
+            return ;
+        }
+    }
+    if (channel->getInviteOnly() && !channel->getInvited(client.getFd()))
+    {
+        server.queueMessage(client.getFd(), ":server 473 " + client.getNickname()
+        + " " + channelName + " :Cannot join channel (+i)\r\n");
+        return ;
+    }
+    if (channel->getLimitEnable() && channel->getMembers().size() >= channel->getUserLimit())
+    {
+        server.queueMessage(client.getFd(), ":server 471 " + client.getNickname()
+        + " " + channelName + " :Cannot join channel (+l)\r\n");
+        return ;
+    }
     channel->addMember(client.getFd());
 
+    if (channel->getInvited(client.getFd()))
+        channel->removeInvitation(client.getFd());
     if (newChannel)
         channel->addOperator(client.getFd());
     
@@ -215,6 +241,8 @@ void Command::handlePart(Server &server, Client &client, const Message &message)
         server.queueMessage(members[i], reply);
     
     channel->removeMember(client.getFd());
+    if (channel->getMembers().empty())
+        server.removeChannel(channelName);
 }
 
 void Command::handleQuit(Server &server, Client &client, const Message &message)
@@ -432,15 +460,36 @@ void Command::handleMode(Server &server, Client &client, const Message &message)
     }
     if (params.size() == 1)
     {
-        std::string modes = "+";
+        std::string modes = "";
 
         if (channel->getTopicAllow())
             modes += "t";
-        else
-            modes += "";
+        if (channel->getInviteOnly())
+            modes += "i";
+        if (!channel->getKey().empty())
+            modes += "k";
+        if (channel->getLimitEnable())
+            modes += "l";
 
-        server.queueMessage(client.getFd(), ":server 324 " + client.getNickname()
-        + " " + channelName + " " + modes + "\r\n");
+        if (modes.empty())
+            modes = "+";
+        else
+            modes = "+" + modes;
+
+        std::string reply = ":server 324 " + client.getNickname()
+        + " " + channelName + " " + modes;
+        
+        if (!channel->getKey().empty())
+            reply += " " + channel->getKey();
+        if (channel->getLimitEnable())
+        {
+            std::stringstream ss;
+            ss << channel->getUserLimit();
+            reply += " " + ss.str();
+        }
+
+        reply += "\r\n";
+        server.queueMessage(client.getFd(), reply);
 
         return ;
     }
@@ -460,6 +509,103 @@ void Command::handleMode(Server &server, Client &client, const Message &message)
         channel->setTopicAllow(true);
     else if (mode == "-t")
         channel->setTopicAllow(false);
+    else if (mode == "+i")
+        channel->setInviteOnly(true);
+    else if (mode == "-i")
+        channel->setInviteOnly(false);
+    else if (mode == "+k")
+    {
+        if (params.size() < 3)
+        {
+            server.queueMessage(client.getFd(), ":server 461 " + client.getNickname()
+            + " MODE :Not enough parameters\r\n");
+            return ;
+        }
+        channel->setKey(params[2]);
+    }
+    else if (mode == "-k")
+        channel->setKey("");
+    else if (mode == "+l")
+    {
+        if (params.size() < 3)
+        {
+            server.queueMessage(client.getFd(), ":server 461 " + client.getNickname()
+            + " MODE :Not enough parameters\r\n");
+            return ;
+        }
+
+        std::stringstream ss(params[2]);
+        size_t limit;
+        ss >> limit;
+
+        if (ss.fail() || !ss.eof() || limit == 0)
+        {
+            server.queueMessage(client.getFd(), ":server 461 " + client.getNickname()
+            + " MODE :Invalid limit\r\n");
+            return ;
+        }
+        channel->setUserLimit(limit);
+        channel->setLimitEnabled(true);
+    }
+    else if (mode == "-l")
+    {
+        channel->setLimitEnabled(false);
+        channel->setUserLimit(0);
+    }
+    else if (mode == "+o")
+    {
+        if (params.size() < 3)
+        {
+            server.queueMessage(client.getFd(), ":server 461 "
+            + client.getNickname() + " MODE :Not enough parameters\r\n");
+            return ;
+        }
+
+        Client *target = server.findClientByNickname(params[2]);
+        if (target == NULL)
+        {
+            server.queueMessage(client.getFd(), ":server 401 "
+            + client.getNickname() + " " + params[2] + " :No such nick\r\n");
+            return ;
+        }
+        if (!channel->hasMember(target->getFd()))
+        {
+            server.queueMessage(client.getFd(), ":server 441 " + client.getNickname() + " " + params[2] + " "
+            + channelName + " :They aren't on that channel\r\n");
+            return ;
+        }
+        channel->addOperator(target->getFd());
+    }
+    else if (mode == "-o")
+    {
+        if (params.size() < 3)
+        {
+            server.queueMessage(client.getFd(), ":server 461 "
+            + client.getNickname() + " MODE :Not enough parameters\r\n");
+            return ;
+        }
+
+        Client *target = server.findClientByNickname(params[2]);
+        if (target == NULL)
+        {
+            server.queueMessage(client.getFd(), ":server 401 "
+            + client.getNickname() + " " + params[2] + " :No such nick\r\n");
+            return ;
+        }
+        if (!channel->hasMember(target->getFd()))
+        {
+            server.queueMessage(client.getFd(), ":server 441 " + client.getNickname() + " " + params[2] + " "
+            + channelName + " :They aren't on that channel\r\n");
+            return ;
+        }
+        if (channel->isOperator(target->getFd()) && channel->getOperators().size() == 1)
+        {
+            server.queueMessage(client.getFd(), ":server 482 "
+            + client.getNickname() + " " + channelName + " :Cannot remove the last channel operator\r\n");
+            return ;
+        }
+        channel->removeOperator(target->getFd());
+    }
     else
     {
         server.queueMessage(client.getFd(),":server 472 " + client.getNickname()
@@ -467,11 +613,137 @@ void Command::handleMode(Server &server, Client &client, const Message &message)
         return ;
     }
 
-    std::string reply = ":" + client.getNickname() + "!" + client.getUsername() + "@localhost MODE "
-    + channelName + " " + mode + "\r\n";
+    std::string reply = ":" + client.getNickname() + "!" + client.getUsername() 
+    + "@localhost MODE " + channelName + " " + mode;
+
+    if (mode == "+o" || mode == "-o")
+        reply += " " + params[2];
+    reply += "\r\n";
 
     const std::vector<int> &members = channel->getMembers();
 
     for (size_t i = 0; i < members.size(); i++)
         server.queueMessage(members[i], reply);
+}
+
+void Command::handleInvite(Server &server, Client &client, const Message &message)
+{
+    std::vector<std::string> params = message.getParams();
+
+    if (params.size() < 2)
+    {
+        server.queueMessage(client.getFd(), ":server 461 " + client.getNickname()
+        + " INVITE :Not enough parameters\r\n");
+        return ;
+    }
+
+    Client *target = server.findClientByNickname(params[0]);
+
+    if (target == NULL)
+    {
+        server.queueMessage(client.getFd(), ":server 401 " + client.getNickname()
+        + " " + params[0] + " :No such nick\r\n");
+        return ;
+    }
+
+    std::string channelName = params[1];
+    Channel *channel = server.findChannel(channelName);
+
+    if (channel == NULL)
+    {
+        server.queueMessage(client.getFd(), ":server 403 " + client.getNickname()
+        + " " + channelName + " :No such channel\r\n");
+        return ;
+    }
+    if (!channel->hasMember(client.getFd()))
+    {
+        server.queueMessage(client.getFd(), ":server 442 " + client.getNickname()
+        + " " + channelName + " :You're not on that channel\r\n");
+        return ;
+    }
+    if (channel->getInviteOnly() && !channel->isOperator(client.getFd()))
+    {
+        server.queueMessage(client.getFd(), ":server 482 " + client.getNickname()
+        + " " + channelName + " :You're not channel operator\r\n");
+        return ;
+    }
+    if (channel->hasMember(target->getFd()))
+    {
+        server.queueMessage(client.getFd(),":server 443 " + client.getNickname()
+        + " " + target->getNickname() + " " + channelName + " :is already on channel\r\n");
+        return ;
+    }
+    
+    channel->addInvitation(target->getFd());
+
+    server.queueMessage(target->getFd(), ":" + client.getNickname() + "!"
+    + client.getUsername() + "@localhost INVITE " + target->getNickname() + " :" + channelName + "\r\n");
+
+    server.queueMessage(client.getFd(), ":server 341 " + client.getNickname()
+    + " " + target->getNickname() + " " + channelName + "\r\n");
+}
+
+void Command::handleKick(Server &server, Client &client, const Message &message)
+{
+    std::vector<std::string> params = message.getParams();
+
+    if (params.size() < 2)
+    {
+        server.queueMessage(client.getFd(), ":server 461 " + client.getNickname()
+        + " KICK :Not enough parameters\r\n");
+        return ;
+    }
+
+    std::string channelName = params[0];
+    Channel *channel = server.findChannel(channelName);
+
+    if (channel == NULL)
+    {
+        server.queueMessage(client.getFd(), ":server 403 " + client.getNickname()
+        + " " + channelName + " :No such channel\r\n");
+        return ;
+    }
+    if (!channel->hasMember(client.getFd()))
+    {
+        server.queueMessage(client.getFd(), ":server 442 " + client.getNickname()
+        + " " + channelName + " :You're not on that channel\r\n");
+        return ;
+    }
+    if (!channel->isOperator(client.getFd()))
+    {
+        server.queueMessage(client.getFd(), ":server 482 " + client.getNickname()
+        + " " + channelName + " :You're not channel operator\r\n");
+        return ;
+    }
+
+    std::string targetNick = params[1];
+    Client *target = server.findClientByNickname(targetNick);
+
+    if (target == NULL)
+    {
+        server.queueMessage(client.getFd(), ":server 401 " + client.getNickname()
+        + " " + targetNick + " :No such nick\r\n");
+        return ;
+    }
+    if (!channel->hasMember(target->getFd()))
+    {
+        server.queueMessage(client.getFd(), ":server 441 " + client.getNickname()
+        + " " + targetNick + " " + channelName + " :They aren't on that channel\r\n");
+        return ;
+    }
+
+    std::string reason = "Kicked from channel";
+    if (params.size() >= 3)
+        reason = params[2];
+    
+    std::string reply = ":" + client.getNickname() + "!" + client.getUsername() + "@localhost KICK "
+    + channelName + " " + targetNick + " :" + reason + "\r\n";
+
+    const std::vector<int> &members = channel->getMembers();
+    for (size_t i = 0; i < members.size(); i++)
+        server.queueMessage(members[i], reply);
+    
+    channel->removeMember(target->getFd());
+    if (channel->getMembers().empty())
+        server.removeChannel(channelName);
 }

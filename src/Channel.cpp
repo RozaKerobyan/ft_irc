@@ -1,7 +1,8 @@
 #include "Channel.hpp"
 
-Channel::Channel(const std::string &name) : _name(name), _topic(""), 
-_members(), _operators(), _topicAllow(false) {}
+Channel::Channel(const std::string &name) : _name(name), _topic(""), _key(""),
+    _members(), _operators(), _invited(), _topicAllow(false), _invitedOnly(false),
+    _limitEnabled(false) {}
 
 std::string Channel::getName() const
 {
@@ -20,6 +21,10 @@ void Channel::removeMember(int fd)
         if (_members[i] == fd)
         {
             _members.erase(_members.begin() + i);
+            removeOperator(fd);
+            removeInvitation(fd);
+            if (_operators.empty() && !_members.empty())
+                addOperator(_members[0]);
             return ;
         }
     }
@@ -86,4 +91,76 @@ void Channel::setTopicAllow(bool allow)
 bool Channel::getTopicAllow() const
 {
     return (_topicAllow);
+}
+
+void Channel::setInviteOnly(bool enabled)
+{
+    _invitedOnly = enabled;
+}
+
+bool Channel::getInviteOnly() const
+{
+    return (_invitedOnly);
+}
+
+void Channel::addInvitation(int fd)
+{
+    _invited.push_back(fd);
+}
+
+void Channel::removeInvitation(int fd)
+{
+    for (size_t i = 0; i < _invited.size(); i++)
+    {
+        if (_invited[i] == fd)
+        {
+            _invited.erase(_invited.begin() + i);
+            return ;
+        }
+    }
+}
+
+bool Channel::getInvited(int fd) const
+{
+    for (size_t i = 0; i < _invited.size(); i++)
+    {
+        if (_invited[i] == fd)
+            return (true);
+    }
+    return (false);
+}
+
+void Channel::setKey(const std::string &key)
+{
+    _key = key;
+}
+
+std::string Channel::getKey() const
+{
+    return (_key);
+}
+
+void Channel::setUserLimit(size_t limit)
+{
+    _userLimit = limit;
+}
+
+size_t Channel::getUserLimit() const
+{
+    return (_userLimit);
+}
+
+void Channel::setLimitEnabled(bool enable)
+{
+    _limitEnabled = enable;
+}
+
+bool Channel::getLimitEnable() const
+{
+    return (_limitEnabled);
+}
+
+const std::vector<int> &Channel::getOperators() const
+{
+    return(_operators);
 }

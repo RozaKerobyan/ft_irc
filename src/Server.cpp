@@ -315,3 +315,15 @@ Client *Server::findClientByNickname(const std::string &nickname)
     }
     return (NULL);
 }
+
+void Server::removeChannel(const std::string &name)
+{
+    for (size_t i = 0; i < _channels.size(); i++)
+    {
+        if (_channels[i].getName() == name)
+        {
+            _channels.erase(_channels.begin() + i);
+            return ;
+        }
+    }
+}

@@ -42,7 +42,8 @@ class Server
         void checkRegistration(Client &client);
         void sendToClientChannels(int fd, const std::string &message);
         void removeClient(int fd);
-
+        void removeChannel(const std::string &name);
+        
         bool checkDoubleNickname(const std::string &nickname, int exceptFd) const;
         bool checkPassword(const std::string &password) const; 
         

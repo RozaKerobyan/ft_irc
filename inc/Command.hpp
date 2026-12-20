@@ -25,7 +25,9 @@ class Command
         static void handlePrivmsg(Server &server, Client &client, const Message &message);
         static void handleTopic(Server &server, Client &client, const Message &message);
         static void handleMode(Server &server, Client &client, const Message &message);
-        
+        static void handleInvite(Server &server, Client &client, const Message &message);
+        static void handleKick(Server &server, Client &client, const Message &message);
+
         static bool isValidNickname(const std::string &nickname);
         static bool isValidChannelName(const std::string &name);
     public:
