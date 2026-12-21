@@ -6,14 +6,18 @@ Message::~Message() {}
 
 void Message::parse(const std::string &line)
 {
-    std::istringstream iss(line);
-
     _command.clear();
     _params.clear();
 
+    if (line.empty())
+        return ;
+        
+    std::istringstream iss(line);
     iss >> _command;
-    
     std::string param;
+
+    if (_command.empty())
+        return ;
     while (iss >> param)
     {
         if (param[0] == ':')

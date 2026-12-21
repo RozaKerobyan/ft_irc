@@ -4,10 +4,16 @@ void Command::execute(Server &server, Client &client, const Message &message)
 {
     std::string command = message.getCommand();
 
+    if (message.getCommand().empty())
+        return ;
+    for (size_t i = 0; i < command.size(); i++)
+        command[i] = std::toupper(command[i]);
+
     if (!client.getRegistered() && command != "PASS" 
         && command != "NICK" && command != "USER")
     {
         server.queueMessage(client.getFd(), ":server 451 * :You have not registered\r\n");
+        server.logEvent("ERROR", "Unregistered client attempted " + command);
         return ;
     }
     if (command == "NICK")
@@ -41,6 +47,8 @@ void Command::execute(Server &server, Client &client, const Message &message)
         server.queueMessage(client.getFd(), 
         ":server 421 " + client.getNickname() + " " 
         + command + " :Unknown command \r\n");
+
+        server.logEvent("ERROR", client.getNickname() + ": Unknown command " + command);
     }
 
 }
@@ -72,6 +80,9 @@ void Command::handleNick(Server &server, Client &client, const Message &message)
 {
     std::vector<std::string> params = message.getParams();
     std::string existNick = client.getNickname();
+    std::string oldNick = client.getNickname();
+
+    bool firstTimeNick = existNick.empty();
 
     if (existNick.empty())
         existNick = "*";
@@ -79,22 +90,34 @@ void Command::handleNick(Server &server, Client &client, const Message &message)
     {
         server.queueMessage(client.getFd(), ":server 431 " + 
         existNick + " :No nickname given\r\n");
+        server.logEvent("ERROR", "Client: No nickname given");
         return ;
     }
     if (server.checkDoubleNickname(params[0], client.getFd()))
     {
         server.queueMessage(client.getFd(), ":server 433 " +
-        client.getNickname() + existNick + " " + params[0] 
-        + " :Nickname is already in use\r\n");
+        existNick + " " + params[0] + " :Nickname is already in use\r\n");
+        server.logEvent("ERROR", "Client: Nickname already in use: " + params[0]);
         return ;
     }
     if (!isValidNickname(params[0]))
     {
         server.queueMessage(client.getFd(), ":server 432 " + 
         existNick + " " + params[0] + " :Invalid nickname\r\n");
+        server.logEvent("ERROR", "Client: Invalid nickname: " + params[0]);
         return ;
     }
+    if (!firstTimeNick)
+    {
+        std::string reply = ":" + existNick + "!" + client.getUsername()
+        + "@localhost NICK :" + params[0] + "\r\n";
+
+        server.sendToClientChannels(client.getFd(), reply);
+        server.queueMessage(client.getFd(), reply);
+    }
     client.setNickname(params[0]);
+    if (!firstTimeNick)
+        server.logEvent("NICK", oldNick + " changed nickname to " + client.getNickname());
     server.checkRegistration(client);
 }
 
@@ -106,6 +129,7 @@ void Command::handleUser(Server &server, Client &client, const Message &message)
     {
         server.queueMessage(client.getFd(), ":server 461 " + client.getNickname() 
         + " USER :Not enough parameters\r\n");
+        server.logEvent("ERROR", "Client: Not enough parameters for USER");
         return ;
     }
     client.setUsername(params[0]);
@@ -119,16 +143,19 @@ void Command::handlePass(Server &server, Client &client, const Message &message)
     if (params.empty())
     {
         server.queueMessage(client.getFd(), ":server 461 * PASS :Not enough parameters\r\n");
+        server.logEvent("ERROR", "Client: Not enough parameters for PASS");
         return ;
     }
     if (client.getPass())
     {
         server.queueMessage(client.getFd(), ":server 462 * :You may not register\r\n");
+        server.logEvent("ERROR", "Client: PASS already received");
         return ;
     }
     if (!server.checkPassword(params[0]))
     {
         server.queueMessage(client.getFd(), ":server 464 * :Password incorrect\r\n");
+        server.logEvent("ERROR", "Client: Incorrect server password");
         return ;
     }
     client.setPass(true);
@@ -143,6 +170,7 @@ void Command::handleJoin(Server &server, Client &client, const Message &message)
     {
         server.queueMessage(client.getFd(), ":server 461 " + client.getNickname()
         + " JOIN :Not enough parameters\r\n");
+        server.logEvent("ERROR", client.getNickname() + ": Not enough parameters for JOIN");
         return ;
     }
     std::string channelName = params[0];
@@ -150,6 +178,7 @@ void Command::handleJoin(Server &server, Client &client, const Message &message)
     {
         server.queueMessage(client.getFd(), ":server 476 " + client.getNickname()
         + " " + channelName + " :Bad Channel Mask\r\n");
+        server.logEvent("ERROR", client.getNickname() + ": Invalid channel name " + channelName);
         return ;
     }
     
@@ -169,6 +198,8 @@ void Command::handleJoin(Server &server, Client &client, const Message &message)
         {
             server.queueMessage(client.getFd(), ":server 475 " + client.getNickname()
             + " " + channelName + " :Cannot join channel (+k)\r\n");
+            server.logEvent("ERROR", client.getNickname() + ": Wrong or missing key for " + channelName);
+
             return ;
         }
     }
@@ -176,15 +207,19 @@ void Command::handleJoin(Server &server, Client &client, const Message &message)
     {
         server.queueMessage(client.getFd(), ":server 473 " + client.getNickname()
         + " " + channelName + " :Cannot join channel (+i)\r\n");
+        server.logEvent("ERROR", client.getNickname() + ": Cannot join invite-only channel " + channelName);
         return ;
     }
     if (channel->getLimitEnable() && channel->getMembers().size() >= channel->getUserLimit())
     {
         server.queueMessage(client.getFd(), ":server 471 " + client.getNickname()
         + " " + channelName + " :Cannot join channel (+l)\r\n");
+        server.logEvent("ERROR", client.getNickname() + ": Channel is full " + channelName);
         return ;
     }
+
     channel->addMember(client.getFd());
+    server.logEvent("JOIN", client.getNickname() + " joined " + channelName);
 
     if (channel->getInvited(client.getFd()))
         channel->removeInvitation(client.getFd());
@@ -216,6 +251,7 @@ void Command::handlePart(Server &server, Client &client, const Message &message)
     {
         server.queueMessage(client.getFd(), ":server 461 " + client.getNickname()
         +  " PART :Not enough parameters\r\n");
+        server.logEvent("ERROR", client.getNickname() + ": Not enough parameters for PART");
         return ;
     }
 
@@ -224,15 +260,20 @@ void Command::handlePart(Server &server, Client &client, const Message &message)
 
     if (channel == NULL)
     {
-        server.queueMessage(client.getFd(), "server 403 " + client.getNickname()
-        +  " " +  channelName + ":No such channel\r\n");
+        server.queueMessage(client.getFd(), ":server 403 " + client.getNickname()
+        +  " " +  channelName + " :No such channel\r\n");
+
+        server.logEvent("ERROR", client.getNickname() + ": No such channel " + channelName);
+        return ;
     }
     if (!channel->hasMember(client.getFd()))
     {
         server.queueMessage(client.getFd(), ":server 442 " + client.getNickname()
         + " " + channelName + " :You're not on that channel\r\n");
+        server.logEvent("ERROR", client.getNickname() + ": Not a member of " + channelName);
         return ;
     }
+
     std::string reply = ":" + client.getNickname() + "!" + client.getUsername()
     + "@localhost PART " + channelName + "\r\n";
     const std::vector<int> &members = channel->getMembers();
@@ -240,7 +281,9 @@ void Command::handlePart(Server &server, Client &client, const Message &message)
     for (size_t i = 0; i < members.size(); i++)
         server.queueMessage(members[i], reply);
     
-    channel->removeMember(client.getFd());
+    channel->removeMember(client.getFd()); 
+    server.logEvent("PART", client.getNickname() + " left " + channelName);
+
     if (channel->getMembers().empty())
         server.removeChannel(channelName);
 }
@@ -257,6 +300,7 @@ void Command::handleQuit(Server &server, Client &client, const Message &message)
     + client.getUsername() + "@localhost QUIT :" + reason + "\r\n";
 
     server.sendToClientChannels(client.getFd(), reply);
+    server.logEvent("QUIT", client.getNickname() + " disconnected");
     server.removeClient(client.getFd());
 }
 
@@ -268,16 +312,20 @@ void Command::handleNames(Server &server, Client &client, const Message &message
     {
         return ;
     }
+
     std::string channelName = params[0];
     Channel *channel = server.findChannel(channelName);
+
     if (channel == NULL)
     {
         server.queueMessage(client.getFd(), ":server 366 " + client.getNickname()
         + " " + channelName + " :End of NAMES list\r\n");
         return ;
     }
+
     const std::vector<int> &members = channel->getMembers();
     std::string names;
+
     for (size_t i = 0; i < members.size(); i++)
     {
         Client *member = server.findClient(members[i]);
@@ -285,14 +333,20 @@ void Command::handleNames(Server &server, Client &client, const Message &message
         {
             if (!names.empty())
                 names += " ";
+            if (channel->isOperator(members[i]))
+                names += "@";
             names += member->getNickname();
         }
     }
+
     std::string reply = ":server 353 " + client.getNickname()
     + " = " + channelName + " :" + names + "\r\n";
+
     server.queueMessage(client.getFd(), reply);
     server.queueMessage(client.getFd(), ":server 366 " + client.getNickname() + " "
     + channelName + " :End of NAMES list\r\n");
+
+    server.logEvent("NAMES", client.getNickname() + " requested members of " + channelName);
 }
 
 void Command::handleList(Server &server, Client &client, const Message &message)
@@ -309,11 +363,12 @@ void Command::handleList(Server &server, Client &client, const Message &message)
         count << memberCount;
 
         std::string reply = ":server 322 " + client.getNickname()
-        + " " + channelName + " " + count.str() + " :Channel topic\r\n"; // temp msg
+        + " " + channelName + " " + count.str() + " :" + channels[i].getTopic() + "\r\n";
 
         server.queueMessage(client.getFd(), reply);
     }
     server.queueMessage(client.getFd(), ":server 323 " + client.getNickname() + " :End of LIST\r\n");
+    server.logEvent("LIST", client.getNickname() + " requested channel list");
 }
 
 void Command::handlePrivmsg(Server &server, Client &client, const Message &message)
@@ -324,12 +379,14 @@ void Command::handlePrivmsg(Server &server, Client &client, const Message &messa
     {
         server.queueMessage(client.getFd(), ":server 411 " + client.getNickname()
         + " :No recipient given (PRIVMSG)\r\n");
+        server.logEvent("ERROR", client.getNickname() + ": No recipient given for PRIVMSG");
         return ;
     }
     if (params.size() < 2 || params[1].empty())
     {
         server.queueMessage(client.getFd(), ":server 412 " + client.getNickname()
         + " :No text to send\r\n");
+        server.logEvent("ERROR", client.getNickname() + ": No text provided for PRIVMSG");
         return ;
     }
     
@@ -346,12 +403,14 @@ void Command::handlePrivmsg(Server &server, Client &client, const Message &messa
         {
             server.queueMessage(client.getFd(), ":server 403 " + client.getNickname()
             + " " + recipient + " :No such channel\r\n");
+            server.logEvent("ERROR", client.getNickname() + ": No such channel " + recipient);
             return ;
         }
         if (!channel->hasMember(client.getFd()))
         {
             server.queueMessage(client.getFd(), ":server 404 " + client.getNickname()
             + " " + recipient + " :Cannot send to channel\r\n");
+            server.logEvent("ERROR", client.getNickname() + ": Cannot send message to " + recipient);
             return ;
         }
 
@@ -361,6 +420,7 @@ void Command::handlePrivmsg(Server &server, Client &client, const Message &messa
             if (members[i] != client.getFd())
                 server.queueMessage(members[i], reply);
         }
+        server.logEvent("PRIVMSG", client.getNickname() + " sent a message to " + recipient);
     }
     else // priv msg
     {
@@ -370,28 +430,41 @@ void Command::handlePrivmsg(Server &server, Client &client, const Message &messa
         {
             server.queueMessage(client.getFd(), ":server 401 " + client.getNickname()
             + " " + recipient + " :No such nick/channel\r\n");
+            server.logEvent("ERROR", client.getNickname() + ": No such nickname " + recipient);
             return ;
         }
         server.queueMessage(target->getFd(), reply);
+        server.logEvent("PRIVMSG", client.getNickname() + " sent a message to " + target->getNickname());
     }
 }
 
 void Command::handleTopic(Server &server, Client &client, const Message &message)
 {
     std::vector<std::string> params = message.getParams();
-    std::string channelName = params[0];
-    Channel *channel = server.findChannel(channelName);
 
     if (params.empty())
     {
         server.queueMessage(client.getFd(), ":server 461 " + client.getNickname()
         + " TOPIC :Not enough parameters\r\n");
+        server.logEvent("ERROR", client.getNickname() + ": Not enough parameters for TOPIC");
         return ;
     }
+
+    std::string channelName = params[0];
+    Channel *channel = server.findChannel(channelName);
+
     if (channel == NULL)
     {
         server.queueMessage(client.getFd(), ":server 403 " + client.getNickname()
         + " " + channelName + " :No such channel\r\n");
+        server.logEvent("ERROR", client.getNickname() + ": No such channel " + channelName);
+        return ;
+    }
+    if (!channel->hasMember(client.getFd()))
+    {
+        server.queueMessage(client.getFd(), ":server 442 " + client.getNickname()
+        + " " + channelName + " :You're not on that channel\r\n");
+        server.logEvent("ERROR", client.getNickname() + ": Not a member of " + channelName);
         return ;
     }
     if (params.size() == 1)
@@ -417,10 +490,13 @@ void Command::handleTopic(Server &server, Client &client, const Message &message
     {
         server.queueMessage(client.getFd(), ":server 482 " + client.getNickname()
         + " " + channelName + " :You're not channel operator\r\n");
+        server.logEvent("ERROR", client.getNickname() + ": Not an operator in " + channelName);
         return ;
     }
 
     channel->setTopic(newTopic);
+
+    server.logEvent("TOPIC", client.getNickname() + " changed topic of " + channel->getName() + " to: " + newTopic); 
 
     std::string reply = ":" + client.getNickname() + "!" + client.getUsername() + "@localhost TOPIC "
     + channelName + " :" + newTopic + "\r\n";
@@ -440,6 +516,7 @@ void Command::handleMode(Server &server, Client &client, const Message &message)
     {
         server.queueMessage(client.getFd(), ":server 461 " + client.getNickname()
         + " MODE :Not enough parameters\r\n");
+        server.logEvent("ERROR", client.getNickname() + ": Not enough parameters for MODE");
         return ;
     }
 
@@ -450,12 +527,14 @@ void Command::handleMode(Server &server, Client &client, const Message &message)
     {
         server.queueMessage(client.getFd(), ":server 403 " + client.getNickname()
         + " " + channelName + " :No such channel\r\n");
+        server.logEvent("ERROR", client.getNickname() + ": No such channel " + channelName);
         return ;
     }
     if (!channel->hasMember(client.getFd()))
     {
         server.queueMessage(client.getFd(), ":server 442 " + client.getNickname()
         + " " + channelName + " :You're not on that channel\r\n");
+        server.logEvent("ERROR", client.getNickname() + ": Not a member of " + channelName);
         return ;
     }
     if (params.size() == 1)
@@ -499,6 +578,7 @@ void Command::handleMode(Server &server, Client &client, const Message &message)
         {
             server.queueMessage(client.getFd(), ":server 482 " + client.getNickname()
             + " " + channelName + " :You're not channel operator\r\n");
+            server.logEvent("ERROR", client.getNickname() + ": Not an operator in " + channelName);
             return ;
         }
     }
@@ -519,6 +599,7 @@ void Command::handleMode(Server &server, Client &client, const Message &message)
         {
             server.queueMessage(client.getFd(), ":server 461 " + client.getNickname()
             + " MODE :Not enough parameters\r\n");
+            server.logEvent("ERROR", client.getNickname() + ": Missing key parameter for MODE +k");
             return ;
         }
         channel->setKey(params[2]);
@@ -531,6 +612,7 @@ void Command::handleMode(Server &server, Client &client, const Message &message)
         {
             server.queueMessage(client.getFd(), ":server 461 " + client.getNickname()
             + " MODE :Not enough parameters\r\n");
+            server.logEvent("ERROR", client.getNickname() + ": Missing limit parameter for MODE +l");
             return ;
         }
 
@@ -542,6 +624,7 @@ void Command::handleMode(Server &server, Client &client, const Message &message)
         {
             server.queueMessage(client.getFd(), ":server 461 " + client.getNickname()
             + " MODE :Invalid limit\r\n");
+            server.logEvent("ERROR", client.getNickname() + ": Invalid channel limit for " + channelName);
             return ;
         }
         channel->setUserLimit(limit);
@@ -558,6 +641,7 @@ void Command::handleMode(Server &server, Client &client, const Message &message)
         {
             server.queueMessage(client.getFd(), ":server 461 "
             + client.getNickname() + " MODE :Not enough parameters\r\n");
+            server.logEvent("ERROR", client.getNickname() + ": Missing nickname parameter for MODE " + mode);
             return ;
         }
 
@@ -566,12 +650,14 @@ void Command::handleMode(Server &server, Client &client, const Message &message)
         {
             server.queueMessage(client.getFd(), ":server 401 "
             + client.getNickname() + " " + params[2] + " :No such nick\r\n");
+            server.logEvent("ERROR", client.getNickname() + ": No such nickname " + params[2]);
             return ;
         }
         if (!channel->hasMember(target->getFd()))
         {
             server.queueMessage(client.getFd(), ":server 441 " + client.getNickname() + " " + params[2] + " "
             + channelName + " :They aren't on that channel\r\n");
+            server.logEvent("ERROR", client.getNickname() + ": " + params[2] + " is not a member of " + channelName);
             return ;
         }
         channel->addOperator(target->getFd());
@@ -582,6 +668,7 @@ void Command::handleMode(Server &server, Client &client, const Message &message)
         {
             server.queueMessage(client.getFd(), ":server 461 "
             + client.getNickname() + " MODE :Not enough parameters\r\n");
+            server.logEvent("ERROR", client.getNickname() + ": Missing nickname parameter for MODE " + mode);
             return ;
         }
 
@@ -590,18 +677,21 @@ void Command::handleMode(Server &server, Client &client, const Message &message)
         {
             server.queueMessage(client.getFd(), ":server 401 "
             + client.getNickname() + " " + params[2] + " :No such nick\r\n");
+            server.logEvent("ERROR", client.getNickname() + ": No such nickname " + params[2]);
             return ;
         }
         if (!channel->hasMember(target->getFd()))
         {
             server.queueMessage(client.getFd(), ":server 441 " + client.getNickname() + " " + params[2] + " "
             + channelName + " :They aren't on that channel\r\n");
+            server.logEvent("ERROR", client.getNickname() + ": " + params[2] + " is not a member of " + channelName);
             return ;
         }
         if (channel->isOperator(target->getFd()) && channel->getOperators().size() == 1)
         {
             server.queueMessage(client.getFd(), ":server 482 "
             + client.getNickname() + " " + channelName + " :Cannot remove the last channel operator\r\n");
+            server.logEvent("ERROR", client.getNickname() + ": Cannot remove the last operator from " + channelName);
             return ;
         }
         channel->removeOperator(target->getFd());
@@ -610,8 +700,29 @@ void Command::handleMode(Server &server, Client &client, const Message &message)
     {
         server.queueMessage(client.getFd(),":server 472 " + client.getNickname()
         + " " + mode + " :Unknown mode char\r\n");
+        server.logEvent("ERROR", client.getNickname() + ": Unknown mode " + mode);
         return ;
     }
+
+    std::string logMessage;
+
+    if (mode == "+o")
+    {
+        logMessage = client.getNickname() + " granted operator status to " 
+        + params[2] + " in " + channelName;
+    }
+    else if (mode == "-o")
+    {
+        logMessage = client.getNickname() + " removed operator status from "
+        + params[2] + " in " + channelName;
+    }
+    else
+    {
+        logMessage = client.getNickname() + " set mode "
+        + mode + " on " + channelName;
+    }
+
+    server.logEvent("MODE", logMessage);
 
     std::string reply = ":" + client.getNickname() + "!" + client.getUsername() 
     + "@localhost MODE " + channelName + " " + mode;
@@ -634,6 +745,7 @@ void Command::handleInvite(Server &server, Client &client, const Message &messag
     {
         server.queueMessage(client.getFd(), ":server 461 " + client.getNickname()
         + " INVITE :Not enough parameters\r\n");
+        server.logEvent("ERROR", client.getNickname() + ": Not enough parameters for INVITE");
         return ;
     }
 
@@ -643,6 +755,7 @@ void Command::handleInvite(Server &server, Client &client, const Message &messag
     {
         server.queueMessage(client.getFd(), ":server 401 " + client.getNickname()
         + " " + params[0] + " :No such nick\r\n");
+        server.logEvent("ERROR", client.getNickname() + ": No such nickname " + params[0]);
         return ;
     }
 
@@ -653,24 +766,28 @@ void Command::handleInvite(Server &server, Client &client, const Message &messag
     {
         server.queueMessage(client.getFd(), ":server 403 " + client.getNickname()
         + " " + channelName + " :No such channel\r\n");
+        server.logEvent("ERROR", client.getNickname() + ": No such channel " + channelName);
         return ;
     }
     if (!channel->hasMember(client.getFd()))
     {
         server.queueMessage(client.getFd(), ":server 442 " + client.getNickname()
         + " " + channelName + " :You're not on that channel\r\n");
+        server.logEvent("ERROR", client.getNickname() + ": Not a member of " + channelName);
         return ;
     }
     if (channel->getInviteOnly() && !channel->isOperator(client.getFd()))
     {
         server.queueMessage(client.getFd(), ":server 482 " + client.getNickname()
         + " " + channelName + " :You're not channel operator\r\n");
+        server.logEvent("ERROR", client.getNickname() + ": Not an operator in invite-only channel " + channelName);
         return ;
     }
     if (channel->hasMember(target->getFd()))
     {
         server.queueMessage(client.getFd(),":server 443 " + client.getNickname()
         + " " + target->getNickname() + " " + channelName + " :is already on channel\r\n");
+        server.logEvent("ERROR", client.getNickname() + ": " + target->getNickname() + " is already on " + channelName);
         return ;
     }
     
@@ -681,6 +798,9 @@ void Command::handleInvite(Server &server, Client &client, const Message &messag
 
     server.queueMessage(client.getFd(), ":server 341 " + client.getNickname()
     + " " + target->getNickname() + " " + channelName + "\r\n");
+
+    server.logEvent("INVITE", client.getNickname() + " invited " + target->getNickname()
+    + " to " + channelName);
 }
 
 void Command::handleKick(Server &server, Client &client, const Message &message)
@@ -691,6 +811,7 @@ void Command::handleKick(Server &server, Client &client, const Message &message)
     {
         server.queueMessage(client.getFd(), ":server 461 " + client.getNickname()
         + " KICK :Not enough parameters\r\n");
+        server.logEvent("ERROR", client.getNickname() + ": Not enough parameters for KICK");
         return ;
     }
 
@@ -701,18 +822,21 @@ void Command::handleKick(Server &server, Client &client, const Message &message)
     {
         server.queueMessage(client.getFd(), ":server 403 " + client.getNickname()
         + " " + channelName + " :No such channel\r\n");
+        server.logEvent("ERROR", client.getNickname() + ": No such channel " + channelName);
         return ;
     }
     if (!channel->hasMember(client.getFd()))
     {
         server.queueMessage(client.getFd(), ":server 442 " + client.getNickname()
         + " " + channelName + " :You're not on that channel\r\n");
+        server.logEvent("ERROR", client.getNickname() + ": Not a member of " + channelName);
         return ;
     }
     if (!channel->isOperator(client.getFd()))
     {
         server.queueMessage(client.getFd(), ":server 482 " + client.getNickname()
         + " " + channelName + " :You're not channel operator\r\n");
+        server.logEvent("ERROR", client.getNickname() + ": Not an operator in " + channelName);
         return ;
     }
 
@@ -723,12 +847,14 @@ void Command::handleKick(Server &server, Client &client, const Message &message)
     {
         server.queueMessage(client.getFd(), ":server 401 " + client.getNickname()
         + " " + targetNick + " :No such nick\r\n");
+        server.logEvent("ERROR", client.getNickname() + ": No such nickname " + targetNick);
         return ;
     }
     if (!channel->hasMember(target->getFd()))
     {
         server.queueMessage(client.getFd(), ":server 441 " + client.getNickname()
         + " " + targetNick + " " + channelName + " :They aren't on that channel\r\n");
+        server.logEvent("ERROR", client.getNickname() + ": " + targetNick + " is not a member of " + channelName);
         return ;
     }
 
@@ -744,6 +870,10 @@ void Command::handleKick(Server &server, Client &client, const Message &message)
         server.queueMessage(members[i], reply);
     
     channel->removeMember(target->getFd());
+
+    server.logEvent("KICK", client.getNickname() + " kicked " + targetNick
+    + " from " + channelName + " (" + reason + ")");
+
     if (channel->getMembers().empty())
         server.removeChannel(channelName);
 }

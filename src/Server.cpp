@@ -13,6 +13,45 @@ Server::Server(int port, const std::string &password)
 
 Server::~Server() {}
 
+void Server::showBanner()
+{
+    std::cout << "\033[36m";
+    std::cout << "\n";
+    std::cout << "  ======================================\n";
+    std::cout << "             FT_IRC SERVER              \n";
+    std::cout << "  ======================================\n";
+    std::cout << "\033[0m";
+
+    std::cout << "  Status    : \033[32mRUNNING\033[0m\n";
+    std::cout << "  Port      : " << _port << "\n";
+    std::cout << "  Protocol  : IRC\n";
+    std::cout << "  Mode      : NON-BLOCKING\n";
+    std::cout << "  ======================================\n\n";
+}
+
+void Server::logEvent(const std::string &type, const std::string &message)
+{
+    time_t now = time(NULL);
+    struct tm *timeInfo = localtime(&now);
+    char buffer[9];
+    std::string color = "\033[36m";
+
+    strftime(buffer, sizeof(buffer), "%H:%M:%S", timeInfo);
+
+    if (type == "CONNECT" || type == "JOIN")
+        color = "\033[32m";
+    else if (type == "DISCONNECT" || type == "QUIT" || type == "ERROR")
+        color = "\033[31m";
+    else if (type == "PART")
+        color = "\033[33m";
+    else if (type == "NICK")
+        color = "\033[34m";
+
+    std::cout << "\033[90m[" << buffer << "]\033[0m ";
+    std::cout << color << "[" << type << "]\033[0m ";
+    std::cout << message << std::endl;
+}
+
 bool Server::checkPassword(const std::string &password) const
 {
     return (_password == password);
@@ -28,6 +67,7 @@ void Server::checkRegistration(Client &client)
         client.setRegistered(true);
         queueMessage(client.getFd(), ":server 001 " + client.getNickname()
         + " :Welcome to IRC\r\n");
+        logEvent("REGISTER", client.getNickname() + " successfully registered");
     }
 }
 
@@ -40,7 +80,7 @@ void Server::configureSocket()
 {
     int opt = 1;
     if (setsockopt(_serverSocket, SOL_SOCKET, SO_REUSEADDR, &opt, sizeof(opt)) == -1)
-        throw std::runtime_error("Failed to configure socket");
+        throw std::runtime_error("❌ Failed to configure socket");
 }
 
 void Server::bindSocket()
@@ -52,21 +92,21 @@ void Server::bindSocket()
     serverAddress.sin_addr.s_addr = INADDR_ANY;
 
     if (bind(_serverSocket, (struct sockaddr *)&serverAddress, sizeof(serverAddress)) == -1)
-        throw std::runtime_error("Failed to bind socket");
+        throw std::runtime_error("❌ Failed to bind socket");
 }
 
 void Server::listenSocket()
 {
     if (listen(_serverSocket, SOMAXCONN) == -1)
-        throw std::runtime_error("Failed to listen on socket");
+        throw std::runtime_error("❌ Failed to listen on socket");
 }
 
 void Server::acceptClient()
 {
     int clientFd = accept(_serverSocket, NULL, NULL);
-
+    logEvent("CONNECT", "New client connected (fd: " + intToString(clientFd) + ")");
     if (clientFd == -1)
-        throw std::runtime_error("Failed to accept client");
+        throw std::runtime_error("❌ Failed to accept client");
     
     try
     {
@@ -77,7 +117,6 @@ void Server::acceptClient()
         close(clientFd);
         throw ;
     }
-    std::cout << "New client connected! - " << clientFd << std::endl; // temprorary message
     _clients.push_back(Client(clientFd));
     addPollFd(clientFd);
 }
@@ -85,7 +124,7 @@ void Server::acceptClient()
 void Server::setNonBlocking(int fd)
 {
     if (fcntl(fd, F_SETFL, O_NONBLOCK) == -1)
-        throw std::runtime_error("Failed to set non-blocking mode");
+        throw std::runtime_error("❌ Failed to set non-blocking mode");
 }
 
 void Server::addPollFd(int fd)
@@ -101,12 +140,13 @@ void Server::addPollFd(int fd)
 
 void Server::run()
 {
+    showBanner();
     while (true)
     {
         int ret = poll(&_pollFds[0], _pollFds.size(), -1);
 
         if (ret == -1)
-            throw std::runtime_error("Poll failed");
+            throw std::runtime_error("❌ Poll failed");
         size_t i = 0;
         while (i < _pollFds.size())
         {
@@ -199,7 +239,7 @@ void Server::removeClient(int fd)
 
     if (client != NULL && !client->getNickname().empty())
         nickname = client->getNickname();
-    std::cout << "Client " << nickname << " disconnected!" << std::endl;
+    logEvent("DISCONNECT", "Client " + nickname + " disconnected (fd: " + intToString(fd) + ")");
     close(fd);
 
     for (size_t i = 0; i < _pollFds.size(); i++)
@@ -288,6 +328,8 @@ Channel *Server::createChannel(const std::string &name)
 
 void Server::sendToClientChannels(int fd, const std::string &message)
 {
+    std::vector<int> sentClients;
+
     for (size_t i = 0; i < _channels.size(); i++)
     {
         if (!_channels[i].hasMember(fd))
@@ -295,8 +337,20 @@ void Server::sendToClientChannels(int fd, const std::string &message)
         const std::vector<int> &members = _channels[i].getMembers();
         for (size_t j = 0; j < members.size(); j++)
         {
-            if (members[j] != fd)
+            if (members[j] == fd)
+                continue ;
+
+            bool alreadySent = false;
+            for (size_t k = 0; k < sentClients.size(); k++)
+            {
+                if (sentClients[k] == members[j])
+                    alreadySent = true;
+            }
+            if (!alreadySent)
+            {
+                sentClients.push_back(members[j]);
                 queueMessage(members[j], message);
+            }
         }  
     }
 }
@@ -326,4 +380,11 @@ void Server::removeChannel(const std::string &name)
             return ;
         }
     }
+}
+
+std::string Server::intToString(int value)
+{
+    std::ostringstream oss;
+    oss << value;
+    return (oss.str());
 }

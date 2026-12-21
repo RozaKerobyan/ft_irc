@@ -13,6 +13,7 @@
 # include <cctype>
 # include "Command.hpp"
 # include "Channel.hpp"
+# include <ctime>
 
 class Server
 {
@@ -33,6 +34,7 @@ class Server
         void updatePollEvents(int fd);
 
         std::vector<Channel> _channels;
+        std::string intToString(int value);
     public:
         Server(int port, const std::string &password);
         ~Server();
@@ -43,7 +45,9 @@ class Server
         void sendToClientChannels(int fd, const std::string &message);
         void removeClient(int fd);
         void removeChannel(const std::string &name);
-        
+        void showBanner();
+        void logEvent(const std::string &type, const std::string &message);
+
         bool checkDoubleNickname(const std::string &nickname, int exceptFd) const;
         bool checkPassword(const std::string &password) const; 
         
