@@ -18,6 +18,7 @@ bool checkPort(const std::string &port)
 
     return (true);
 }
+
 int main(int argc, char **argv)
 {
     if (argc != 3)
