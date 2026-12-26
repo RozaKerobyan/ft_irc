@@ -11,7 +11,16 @@ Server::Server(int port, const std::string &password)
     addPollFd(_serverSocket);
 }
 
-Server::~Server() {}
+Server::~Server() 
+{
+    for (size_t i = 0; i < _clients.size(); i++)
+    {
+        if (_clients[i].getFd() != -1)
+            close(_clients[i].getFd());
+    }
+    if (_serverSocket != -1)
+        close(_serverSocket);
+}
 
 void Server::showBanner()
 {
@@ -74,6 +83,9 @@ void Server::checkRegistration(Client &client)
 void Server::createSocket()
 {
     _serverSocket = socket(AF_INET, SOCK_STREAM, 0);
+    
+    if (_serverSocket == -1)
+        throw std::runtime_error("❌ Failed to create socker");
 }
 
 void Server::configureSocket()
@@ -86,7 +98,8 @@ void Server::configureSocket()
 void Server::bindSocket()
 {
     struct sockaddr_in serverAddress;
-
+    std::memset(&serverAddress, 0, sizeof(serverAddress));
+    
     serverAddress.sin_family = AF_INET;
     serverAddress.sin_port = htons(_port);
     serverAddress.sin_addr.s_addr = INADDR_ANY;
@@ -104,9 +117,11 @@ void Server::listenSocket()
 void Server::acceptClient()
 {
     int clientFd = accept(_serverSocket, NULL, NULL);
-    logEvent("CONNECT", "New client connected (fd: " + intToString(clientFd) + ")");
+
     if (clientFd == -1)
         throw std::runtime_error("❌ Failed to accept client");
+
+    logEvent("CONNECT", "New client connected (fd: " + intToString(clientFd) + ")");
     
     try
     {
@@ -141,12 +156,17 @@ void Server::addPollFd(int fd)
 void Server::run()
 {
     showBanner();
-    while (true)
+    while (g_status)
     {
-        int ret = poll(&_pollFds[0], _pollFds.size(), -1);
+        int ret = poll(&_pollFds[0], _pollFds.size(), 1000);
 
         if (ret == -1)
+        {
+            if (!g_status)
+                break ;
             throw std::runtime_error("❌ Poll failed");
+        }
+        
         size_t i = 0;
         while (i < _pollFds.size())
         {

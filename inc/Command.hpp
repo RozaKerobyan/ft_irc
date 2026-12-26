@@ -27,7 +27,9 @@ class Command
         static void handleMode(Server &server, Client &client, const Message &message);
         static void handleInvite(Server &server, Client &client, const Message &message);
         static void handleKick(Server &server, Client &client, const Message &message);
-
+        static void handleCap(Server &server, Client &client, const Message &message);
+        static void handlePing(Server &server, Client &client, const Message &message);
+        
         static bool isValidNickname(const std::string &nickname);
         static bool isValidChannelName(const std::string &name);
     public:

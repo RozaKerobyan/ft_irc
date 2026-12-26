@@ -9,8 +9,8 @@ void Command::execute(Server &server, Client &client, const Message &message)
     for (size_t i = 0; i < command.size(); i++)
         command[i] = std::toupper(command[i]);
 
-    if (!client.getRegistered() && command != "PASS" 
-        && command != "NICK" && command != "USER")
+    if (!client.getRegistered() && command != "PASS" && command != "NICK" 
+        && command != "USER" && command != "CAP" && command != "PING")
     {
         server.queueMessage(client.getFd(), ":server 451 * :You have not registered\r\n");
         server.logEvent("ERROR", "Unregistered client attempted " + command);
@@ -42,6 +42,10 @@ void Command::execute(Server &server, Client &client, const Message &message)
         Command::handleInvite(server, client, message);
     else if (command == "KICK")
         Command::handleKick(server, client, message);
+    else if (command == "CAP")
+        Command::handleCap(server, client, message);
+    else if (command == "PING")
+        Command::handlePing(server, client, message);
     else
     {
         server.queueMessage(client.getFd(), 
@@ -520,6 +524,23 @@ void Command::handleMode(Server &server, Client &client, const Message &message)
         return ;
     }
 
+    if (params[0][0] != '#')
+    {
+        if (params[0] != client.getNickname())
+        {
+            server.queueMessage(client.getFd(), ":server 502 " + client.getNickname()
+            + " :Cannot change mode for other users\r\n");
+            return ;
+        }
+        if (params.size() == 1)
+        {
+            server.queueMessage(client.getFd(), ":server 221 " + client.getNickname() + " +\r\n");
+            return ;
+        }
+        server.queueMessage(client.getFd(), ":server 501 " + client.getNickname()
+        + " :Unknown MODE flag\r\n");
+        return ;
+    }
     std::string channelName = params[0];
     Channel *channel = server.findChannel(channelName);
 
@@ -876,4 +897,46 @@ void Command::handleKick(Server &server, Client &client, const Message &message)
 
     if (channel->getMembers().empty())
         server.removeChannel(channelName);
+}
+
+void Command::handleCap(Server &server, Client &client, const Message &message)
+{
+    std::vector<std::string> params = message.getParams();
+
+    if (params.empty())
+        return ;
+
+    std::string cmd = params[0];
+    for (size_t i = 0; i < cmd.size(); i++)
+        cmd[i] = std::toupper(cmd[i]);
+    
+    std::string nick = client.getNickname();
+    if (nick.empty())
+        nick = "*";
+
+    if (cmd == "LS")
+        server.queueMessage(client.getFd(), ":server CAP " + nick + " LS :\r\n");
+    else if (cmd == "LIST")
+        server.queueMessage(client.getFd(), ":server CAP " + nick + " LIST :\r\n");
+    else if (cmd == "REQ")
+    {
+        if (params.size() < 2)
+            return ;
+        server.queueMessage(client.getFd(), ":server CAP " + nick + " NAK :" + params[1] + "\r\n");
+    }
+    else if (cmd == "END")
+        return ;
+}
+
+void Command::handlePing(Server &server, Client &client, const Message &message)
+{
+    std::vector<std::string> params = message.getParams();
+
+    if (params.empty())
+    {
+        server.queueMessage(client.getFd(), ":server 461 " + client.getNickname()
+        + " PING :Not enough parameters\r\n");
+        return ;
+    }
+    server.queueMessage(client.getFd(), ":server PONG server :" + params[0] + "\r\n");
 }

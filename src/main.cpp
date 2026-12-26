@@ -1,6 +1,16 @@
 #include "Server.hpp"
 #include <iostream>
 #include <cstdlib>
+#include <csignal>
+#include <signal.h>
+
+volatile sig_atomic_t g_status = 1;
+
+void handleSignal(int signal)
+{
+    (void)signal;
+    g_status = 0;
+}
 
 bool checkPort(const std::string &port)
 {
@@ -31,7 +41,21 @@ int main(int argc, char **argv)
         std::cerr << "❌ Error: Invalid port" << std::endl;
         return (1);
     }
+    if (argv[2][0] == '\0')
+    {
+        std::cerr << "❌ Error: Password cannot be empty" << std::endl;
+        return (1);
+    }
     int port = std::atoi(argv[1]);
+
+    struct sigaction sa;
+
+    sa.sa_handler = handleSignal;
+    sigemptyset(&sa.sa_mask);
+    sa.sa_flags = 0;
+
+    sigaction(SIGINT, &sa, NULL);
+    sigaction(SIGTERM, &sa, NULL);
     try
     {
         Server server(port, argv[2]);

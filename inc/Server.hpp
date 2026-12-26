@@ -14,6 +14,10 @@
 # include "Command.hpp"
 # include "Channel.hpp"
 # include <ctime>
+# include <cstring>
+# include <csignal>
+
+extern volatile std::sig_atomic_t g_status;
 
 class Server
 {
